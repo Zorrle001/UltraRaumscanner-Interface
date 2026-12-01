@@ -147,9 +147,24 @@ body {
 
                 cursor: pointer;
 
+                &#targetButton {
+                    //background-color: rgb(109, 216, 109);
+                    background-color: rgb(93, 185, 93);
+                    //color: black;
+
+                    &.active i:not(.active) {
+                        display: none;
+                    }
+
+                    &:not(.active) i.active {
+                        display: none;
+                    }
+                }
 
 
-                &#find-position {
+
+                &#find-position,
+                &#targetButton {
 
                     margin-right: 0.5rem;
                 }
@@ -253,6 +268,16 @@ body {
             width: 100%;
             height: 100%;
             cursor: move;
+
+        }
+
+        &.targetMode {
+            outline: 2px solid lime;
+            outline-offset: -2px;
+
+            #mapCanvas {
+                cursor: cell;
+            }
         }
 
         #originIndicator {
@@ -266,9 +291,12 @@ body {
             background-color: rgba(0, 0, 0, 0.5);
 
             border-radius: 100%;
+
+            pointer-events: none;
         }
 
-        #robo {
+        #robo,
+        #targetPin {
             position: absolute;
             --x: 0px;
             --y: 0px;
@@ -298,6 +326,17 @@ body {
             //transform-box: view-box;
             //transform-origin: 50% 32.8125%;
             //animation: rotate 3s linear infinite;
+
+            &#targetPin {
+                //top: 50%;
+                //left: 50%;
+                --rotation: 180deg;
+                --color: #5db95d;
+                pointer-events: all;
+                cursor: not-allowed;
+                // 18.06
+                top: calc(var(--y) - 42.06px);
+            }
 
             &.hidden {
                 display: none;

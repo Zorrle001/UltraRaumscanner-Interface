@@ -29,7 +29,15 @@ type RoboPosition = {
 };
 let hasFirstPosition = false;
 
-(globalThis as any).ROOM_LINES = [] satisfies Point[];
+let TARGET_MODE = false;
+let targetPoint: SimplePoint | null = null;
+
+(globalThis as any).ROOM_LINES = [
+	/* { x1: -1200, y1: -1800, x2: 1200, y2: -1800 },
+	{ x1: 1200, y1: -1800, x2: 1200, y2: 1800 },
+	{ x1: 1200, y1: 1800, x2: -1200, y2: 1800 },
+	{ x1: -1200, y1: 1800, x2: -1200, y2: -1800 }, */
+] satisfies Line[];
 (globalThis as any).EXPECTED_LINES = [] satisfies Point[];
 (globalThis as any).MAP_POINTS = [] satisfies Point[];
 
@@ -77,6 +85,7 @@ let followRobo = false;
 let lockOrientation = false;
 let sliderMapProjectionRotation = 0;
 let mapProjectionRotation = 0;
+let hideSensorCones = false;
 
 const robo = document.getElementById("robo") as HTMLDivElement;
 const mapSection = document.getElementById("mapSection") as HTMLDivElement;
@@ -257,12 +266,46 @@ let DRAG_ORIGIN_Y = 0;
 let isDragging = false;
 
 mapSection.addEventListener("pointerdown", (e) => {
+	if (TARGET_MODE == true) {
+		let POINTER_CANVASX = e.clientX - rect.left;
+		let POINTER_CANVASY = e.clientY - rect.top;
+		//console.log("POINTER_CANVAS:", POINTER_CANVASX, POINTER_CANVASY);
+		const { x: rotatedPointerX, y: rotatedPointerY } = canvasToWorld(
+			POINTER_CANVASX,
+			POINTER_CANVASY,
+		);
+		console.log(
+			"CLICKED TARGET POSITION x:",
+			rotatedPointerX,
+			"y:",
+			rotatedPointerY,
+		);
+
+		let wsRef = (globalThis as any).ws as WebSocket | undefined;
+		if (!wsRef || wsRef.readyState !== wsRef.OPEN) {
+			console.error("WebSocket not connected");
+			return;
+		}
+		wsRef.send(
+			JSON.stringify({
+				command: "target_position",
+				point: {
+					x: rotatedPointerX,
+					y: rotatedPointerY,
+				},
+			}),
+		);
+		targetButton?.click();
+		setTargetPinPosition(rotatedPointerX, rotatedPointerY);
+		return;
+	}
+
 	if (followRobo) return; // KEIN DRAGGING IM FOLLOW MODE
 
 	e.preventDefault();
 	DRAG_X = (e.clientX - rect.left - canvas_originX) * SCALE;
 	DRAG_Y = (e.clientY - rect.top - canvas_originY) * -1 * SCALE;
-	console.log(`Pointer down at: ${DRAG_X}, ${DRAG_Y}`);
+	//console.log(`Pointer down at: ${DRAG_X}, ${DRAG_Y}`);
 
 	DRAG_ORIGIN_X = canvas_originX;
 	DRAG_ORIGIN_Y = canvas_originY;
@@ -300,7 +343,7 @@ function showPointerInfo(e: PointerEvent) {
 		pointerInfo.classList.remove("hidden");
 		let POINTER_CANVASX = e.clientX - rect.left;
 		let POINTER_CANVASY = e.clientY - rect.top;
-		console.log("POINTER_CANVAS:", POINTER_CANVASX, POINTER_CANVASY);
+		//console.log("POINTER_CANVAS:", POINTER_CANVASX, POINTER_CANVASY);
 		const { x: rotatedPointerX, y: rotatedPointerY } = canvasToWorld(
 			POINTER_CANVASX,
 			POINTER_CANVASY,
@@ -319,7 +362,7 @@ function hidePointerInfo() {
 function calculateDragging(e: PointerEvent) {
 	let NEW_DRAG_X = (e.clientX - rect.left - DRAG_ORIGIN_X) * SCALE;
 	let NEW_DRAG_Y = (e.clientY - rect.top - DRAG_ORIGIN_Y) * -1 * SCALE;
-	console.log(`Pointer moving at: ${NEW_DRAG_X}, ${NEW_DRAG_Y}`);
+	//console.log(`Pointer moving at: ${NEW_DRAG_X}, ${NEW_DRAG_Y}`);
 
 	let DELTA_X = NEW_DRAG_X - DRAG_X;
 	let DELTA_Y = NEW_DRAG_Y - DRAG_Y;
@@ -431,7 +474,7 @@ function drawSensorCones_Optimized_2(cones: readonly Point[]) {
 	const borderPath = new Path2D();
 
 	const toRadians = Math.PI / 180;
-	const halfOpening = 7.5 * toRadians;
+	const halfOpening = 15 * toRadians;
 	const rotation = (mapProjectionRotation - 90) * toRadians;
 
 	for (const { x: baseX, y: baseY, distance: height, angle } of cones) {
@@ -473,10 +516,12 @@ function drawSensorCones_Optimized_2(cones: readonly Point[]) {
 }
 
 function drawSensorCones_Optimized(cones: readonly Point[]) {
+	if (hideSensorCones) return;
+
 	const borderPath = new Path2D();
 
 	const toRadians = Math.PI / 180;
-	const halfOpening = 7.5 * toRadians;
+	const halfOpening = 15 * toRadians;
 	const rotation = (mapProjectionRotation - 90) * toRadians;
 
 	ctx.save();
@@ -487,7 +532,10 @@ function drawSensorCones_Optimized(cones: readonly Point[]) {
 	ctx.lineWidth = 2;
 
 	//const { width, height: canvasHeight } = ctx.canvas;
-	for (const { x: baseX, y: baseY, distance: height, angle } of cones) {
+	for (let { x: baseX, y: baseY, distance: height, angle } of cones) {
+		if (!angle) angle = 0;
+
+		//console.log("Draw Cone:", baseX, baseY, height, angle);
 		if (!Number.isFinite(height) || height <= 0 || height > 5000) {
 			continue;
 		}
@@ -524,11 +572,13 @@ function drawSensorCones_Optimized(cones: readonly Point[]) {
 			continue;
 		}*/
 
-		ctx.beginPath();
-		ctx.moveTo(x, y);
-		ctx.arc(x, y, radius, start, end);
-		ctx.closePath();
-		ctx.fill();
+		if (!hideSensorCones) {
+			ctx.beginPath();
+			ctx.moveTo(x, y);
+			ctx.arc(x, y, radius, start, end);
+			ctx.closePath();
+			ctx.fill();
+		}
 
 		/* ctx.beginPath();
 		ctx.arc(x, y, radius, start, end);
@@ -732,15 +782,6 @@ lockOrientationCheckbox?.addEventListener("input", () => {
 		.getElementById("rotationDiv")
 		?.classList.toggle("disabled", lockOrientation && followRobo);
 
-	console.log({
-		roboAngle: roboPosition.angle,
-		sliderRotation: (
-			document.getElementById("rotationSlider") as HTMLInputElement | null
-		)?.valueAsNumber,
-		mapRotation: mapProjectionRotation,
-		origin: [canvas_originX, canvas_originY],
-	});
-
 	if (!lockOrientation && followRobo) {
 		mapProjectionRotation = sliderMapProjectionRotation;
 
@@ -889,6 +930,16 @@ function render({ centerRobot = false } = {}) {
 	robo.style.setProperty("--x", `${x}px`);
 	robo.style.setProperty("--y", `${y}px`);
 	robo.style.setProperty("--rotation", `${screenAngle}deg`);
+
+	// DRAW TARGET PIN
+	if (!targetPoint || !targetPin) return;
+	const { x: canvasX, y: canvasY } = worldToCanvas(
+		targetPoint.worldX,
+		targetPoint.worldY,
+	);
+
+	targetPin.style.setProperty("--x", `${canvasX}px`);
+	targetPin.style.setProperty("--y", `${canvasY}px`);
 }
 
 function addRoboPathPoint() {
@@ -950,3 +1001,73 @@ function drawExpectedLines() {
 	ctx.lineCap = "round";
 	ctx?.stroke();
 }
+
+const targetPin = document.getElementById("targetPin");
+function setTargetPinPosition(x: number, y: number) {
+	if (!targetPin) return;
+
+	targetPoint = {
+		worldX: x,
+		worldY: y,
+		timestamp: Date.now(),
+	};
+
+	const { x: canvasX, y: canvasY } = worldToCanvas(x, y);
+
+	targetPin.style.setProperty("--x", `${canvasX}px`);
+	targetPin.style.setProperty("--y", `${canvasY}px`);
+	targetPin.classList.remove("hidden");
+}
+
+const hideConesCheckbox = document.getElementById(
+	"hideConesCheckbox",
+) as HTMLInputElement;
+hideConesCheckbox.addEventListener("input", (e) => {
+	hideSensorCones = hideConesCheckbox.checked;
+	render();
+});
+
+const newScan = document.getElementById("start-scan");
+newScan?.addEventListener("click", () => {
+	let wsRef = (globalThis as any).ws as WebSocket | undefined;
+	if (!wsRef || wsRef.readyState !== wsRef.OPEN) {
+		console.error("WebSocket not connected");
+		return;
+	}
+
+	(globalThis as any).WAIT_FOR_AFTER_RESET = true;
+	MAP_POINTS.length = 0;
+	EXPECTED_LINES.length = 0;
+	render();
+
+	ws.send(
+		JSON.stringify({
+			command: "reset",
+		}),
+	);
+
+	//ROOM_LINES.length = 0;
+});
+
+const targetButton = document.getElementById("targetButton");
+targetButton?.addEventListener("click", () => {
+	TARGET_MODE = !TARGET_MODE;
+	mapSection.classList.toggle("targetMode", TARGET_MODE);
+	targetButton.classList.toggle("active", TARGET_MODE);
+});
+
+targetPin?.addEventListener("pointerdown", () => {
+	let wsRef = (globalThis as any).ws as WebSocket | undefined;
+	if (!wsRef || wsRef.readyState !== wsRef.OPEN) {
+		console.error("WebSocket not connected");
+		return;
+	}
+
+	targetPin.classList.add("hidden");
+
+	wsRef.send(
+		JSON.stringify({
+			command: "remove_target_position",
+		}),
+	);
+});
